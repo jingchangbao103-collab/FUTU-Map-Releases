@@ -174,14 +174,47 @@ class PublicationGuards(unittest.TestCase):
                     self.run_main()
                 self.assertEqual(self.mutations(), [])
 
-    def test_lookup_only_treats_explicit_404_as_absent(self):
-        missing = subprocess.CompletedProcess([], 1, '{"message":"Not Found","status":"404"}', 'HTTP 404')
-        forbidden = subprocess.CompletedProcess([], 1, '{"message":"Forbidden","status":"403"}', 'HTTP 403')
-        failed = subprocess.CompletedProcess([], 1, '', 'Connection failed')
-        with patch.object(publish, 'run', return_value=missing):
+    def test_lookup_lists_drafts_and_published_releases_with_exact_tag_matching(self):
+        for draft in [True, False]:
+            release = {**self.remote, 'draft': draft}
+            result = subprocess.CompletedProcess([], 0, json.dumps([
+                {**release, 'tag_name': 'v1.3.20'}, release]), '')
+            with self.subTest(draft=draft), patch.object(publish, 'run', return_value=result) as runner:
+                self.assertEqual(publish.fetch_release('v1.3.2'), release)
+                runner.assert_called_once_with(['gh', 'api', '--method', 'GET',
+                                               f'repos/{publish.REPO}/releases?per_page=100&page=1'], True, False)
+        empty = subprocess.CompletedProcess([], 0, '[]', '')
+        with patch.object(publish, 'run', return_value=empty):
             self.assertIsNone(publish.fetch_release('v1.3.2'))
-        for result in [forbidden, failed]:
-            with self.subTest(status=result.stdout), patch.object(publish, 'run', return_value=result), self.assertRaises(RuntimeError):
+
+    def test_lookup_checks_all_pages_and_rejects_duplicate_tags(self):
+        first = [{'tag_name': f'v0.0.{index}', 'draft': False} for index in range(100)]
+        pages = [subprocess.CompletedProcess([], 0, json.dumps(first), ''),
+                 subprocess.CompletedProcess([], 0, json.dumps([self.remote]), '')]
+        with patch.object(publish, 'run', side_effect=pages) as runner:
+            self.assertEqual(publish.fetch_release('v1.3.2'), self.remote)
+            self.assertEqual(runner.call_count, 2)
+            self.assertEqual(runner.call_args_list[-1].args[0][-1],
+                             f'repos/{publish.REPO}/releases?per_page=100&page=2')
+        first[-1] = self.remote
+        pages[0] = subprocess.CompletedProcess([], 0, json.dumps(first), '')
+        with patch.object(publish, 'run', side_effect=pages) as runner, \
+                self.assertRaisesRegex(ValueError, 'Multiple releases'):
+            publish.fetch_release('v1.3.2')
+        self.assertEqual(runner.call_count, 2, 'a first-page match does not hide a later duplicate')
+
+    def test_lookup_fails_closed_on_access_errors_and_invalid_responses(self):
+        results = [
+            subprocess.CompletedProcess([], 1, '{"message":"Not Found","status":"404"}', 'HTTP 404'),
+            subprocess.CompletedProcess([], 1, '{"message":"Forbidden","status":"403"}', 'HTTP 403'),
+            subprocess.CompletedProcess([], 1, '', 'Connection failed'),
+            subprocess.CompletedProcess([], 0, 'not-json', ''),
+            subprocess.CompletedProcess([], 0, '{}', ''),
+            subprocess.CompletedProcess([], 0, '[{"tag_name":"v1.3.2","draft":"false"}]', '')
+        ]
+        for result in results:
+            with self.subTest(status=result.stdout), patch.object(publish, 'run', return_value=result), \
+                    self.assertRaises((RuntimeError, ValueError)):
                 publish.fetch_release('v1.3.2')
 
 

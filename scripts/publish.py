@@ -62,18 +62,33 @@ def load_release():
 
 
 def fetch_release(tag):
-    result = run(['gh', 'api', '--method', 'GET', f'repos/{REPO}/releases/tags/{tag}'], True, False)
-    try:
-        value = json.loads(result.stdout)
-    except (ValueError, TypeError) as error:
-        raise RuntimeError('Could not read the GitHub release; refusing to create or overwrite it') from error
-    if result.returncode:
-        if isinstance(value, dict) and str(value.get('status')) == '404' and value.get('message') == 'Not Found':
-            return None
-        raise RuntimeError('GitHub release lookup failed: ' + result.stderr.strip())
-    require(value.get('tag_name') == tag and isinstance(value.get('draft'), bool),
-            'GitHub returned an unexpected release')
-    return value
+    # The tag endpoint only returns published releases. Repository release lists
+    # include drafts for this workflow's contents-write token.
+    matches = []
+    page = 1
+    while True:
+        result = run(['gh', 'api', '--method', 'GET',
+                      f'repos/{REPO}/releases?per_page=100&page={page}'], True, False)
+        if result.returncode:
+            # A 404 here means the repository/list is inaccessible, not that the
+            # requested version is absent. Never treat access failures as empty.
+            raise RuntimeError('GitHub release lookup failed: ' + result.stderr.strip())
+        try:
+            values = json.loads(result.stdout)
+        except (ValueError, TypeError) as error:
+            raise RuntimeError('Could not read the GitHub release list') from error
+        require(isinstance(values, list) and len(values) <= 100,
+                'GitHub returned an unexpected release list')
+        for value in values:
+            require(isinstance(value, dict) and isinstance(value.get('tag_name'), str) and
+                    isinstance(value.get('draft'), bool), 'GitHub returned an unexpected release')
+            if value['tag_name'] == tag:
+                matches.append(value)
+        if len(values) < 100:
+            break
+        page += 1
+    require(len(matches) <= 1, 'Multiple releases have the requested tag; refusing to choose one')
+    return matches[0] if matches else None
 
 
 def assets_by_name(release):
@@ -147,6 +162,10 @@ def write_metadata(output, value, filename):
                      'harus dipasang ulang setelah data dicadangkan; versi ini tidak dapat langsung menimpanya.**\n\n' +
                      'Versi ini memperbaiki nama kabupaten/kota dan pemilihan peta, menyediakan ikhtisar peta untuk ' +
                      '84 kabupaten/kota, pilihan bahasa Indonesia sebelum masuk akun, serta pratinjau terpisah yang hanya dapat dibaca.\n\n' +
+                     'Saat bahasa Indonesia dipilih, nama provinsi, kabupaten/kota, kecamatan, desa/kelurahan, ' +
+                     'alamat administratif yang dibuat aplikasi, dan judul peta ikut beralih ke bahasa Indonesia. ' +
+                     'Pilihan wilayah dan isian yang belum disimpan tetap ada. Nama orang, alamat yang diketik sendiri, ' +
+                     'dan catatan tidak diubah. Beralih kembali ke bahasa Mandarin memulihkan tampilan nama semula.\n\n' +
                      '1. Jika ada data di aplikasi lama, simpan semua perubahan dan selesaikan seluruh sinkronisasi ke ' +
                      'server perusahaan, termasuk foto. Pastikan tidak ada data yang masih menunggu sinkronisasi. ' +
                      'Setelah itu, ekspor cadangan lengkap, simpan di luar aplikasi, dan pastikan berkasnya dapat ditemukan. ' +
