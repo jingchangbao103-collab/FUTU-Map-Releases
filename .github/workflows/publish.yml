@@ -1,0 +1,35 @@
+name: Verify and publish signed Android release
+
+on:
+  push:
+    branches: [main]
+    paths: [release.json, scripts/publish.py, .github/workflows/publish.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-android-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Verify original package and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/publish.py
+      - name: Update public version manifest after publication
+        run: |
+          cp out/latest.json latest.json
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add latest.json
+          if ! git diff --cached --quiet; then
+            git commit -m 'release: publish verified Android update manifest'
+            git push origin HEAD:main
+          fi
