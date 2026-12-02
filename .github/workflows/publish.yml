@@ -2,7 +2,7 @@ name: Verify and publish signed Android release
 
 on:
   push:
-    branches: [main]
+    branches: [main, task/release-1.3.2-reinstall]
     paths: [release.json, scripts/publish.py, scripts/test_publish.py, .github/workflows/publish.yml]
   workflow_dispatch:
 
@@ -14,6 +14,98 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify-draft:
+    if: github.ref == 'refs/heads/task/release-1.3.2-reinstall'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Inspect the approved release draft without changing it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import subprocess
+
+          REPO = 'jingchangbao103-collab/FUTU-Map-Releases'
+          TAG = 'v1.3.2'
+          FILENAME = 'FUTU-Orchard-Android-Next-1.3.2.apk'
+          SIZE = 229614322
+          DIGEST = 'sha256:cce418239305fbb40c0511809830d1ab7a6959dd26ced963dcabe46a69dad081'
+
+          def require(condition, message):
+              if not condition:
+                  raise SystemExit('BLOCKED: ' + message)
+
+          matches = []
+          page = 1
+          while True:
+              result = subprocess.run(
+                  ['gh', 'api', '--method', 'GET',
+                   f'repos/{REPO}/releases?per_page=100&page={page}'],
+                  capture_output=True, text=True)
+              require(result.returncode == 0,
+                      'GitHub release-list GET failed; draft existence is unknown '
+                      f'(gh exit {result.returncode}).')
+              try:
+                  releases = json.loads(result.stdout)
+              except (ValueError, TypeError):
+                  raise SystemExit('BLOCKED: GitHub returned an unreadable release list.')
+              require(isinstance(releases, list) and len(releases) <= 100,
+                      'GitHub returned an unexpected release-list structure.')
+              for release in releases:
+                  require(isinstance(release, dict)
+                          and type(release.get('id')) is int
+                          and isinstance(release.get('tag_name'), str)
+                          and type(release.get('draft')) is bool
+                          and isinstance(release.get('assets'), list),
+                          'GitHub returned malformed release metadata.')
+                  assets = release['assets']
+                  require(all(isinstance(asset, dict)
+                              and isinstance(asset.get('name'), str)
+                              for asset in assets),
+                          'GitHub returned malformed asset metadata.')
+                  # Do not log release bodies, author details, URLs or credentials.
+                  print(json.dumps({
+                      'release_id': release['id'],
+                      'tag': release['tag_name'],
+                      'draft': release['draft'],
+                      'assets': [{key: asset.get(key) for key in
+                                  ('id', 'name', 'state', 'size', 'digest')}
+                                 for asset in assets],
+                  }, ensure_ascii=True), flush=True)
+                  if release['tag_name'] == TAG:
+                      matches.append(release)
+              if len(releases) < 100:
+                  break
+              page += 1
+
+          require(matches, 'No saved release with tag v1.3.2 is visible to the Actions token. '
+                  'Check the existing draft tag and Save draft status; do not re-upload the APK.')
+          require(len(matches) == 1,
+                  'More than one release has tag v1.3.2; inspect the existing drafts before continuing.')
+          release = matches[0]
+          require(release['draft'],
+                  'v1.3.2 is already published; inspect the existing release before continuing.')
+          apks = [asset for asset in release['assets'] if asset['name'].lower().endswith('.apk')]
+          require(apks, 'The saved v1.3.2 draft has no APK attachment. '
+                  'Check the current upload and save status before uploading anything again.')
+          require(len(apks) == 1,
+                  'The v1.3.2 draft has multiple APK attachments; refusing to choose one.')
+          asset = apks[0]
+          require(asset['name'] == FILENAME,
+                  'The APK filename differs from the approved filename; inspect its metadata.')
+          require(asset.get('state') == 'uploaded',
+                  'The APK upload is not complete; wait for the existing upload to finish.')
+          require(type(asset.get('size')) is int and asset['size'] == SIZE,
+                  'The APK byte count differs from the approved signed package.')
+          require(asset.get('digest') is not None,
+                  'GitHub has not supplied the APK digest; a read-only download check is required.')
+          require(asset['digest'] == DIGEST,
+                  'The APK SHA-256 differs from the approved signed package.')
+          print('VERIFIED: the saved v1.3.2 draft contains exactly the approved APK. '
+                'No release, attachment or update manifest was changed.', flush=True)
+          PY
   publish:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
