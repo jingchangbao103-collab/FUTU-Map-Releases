@@ -1,14 +1,17 @@
 {
-  "version": "1.3.0",
-  "versionCode": 8,
+  "version": "1.3.2",
+  "versionCode": 10,
   "packageName": "com.futu.orchard.next",
-  "sourceUrl": "https://futu-download.8-215-103-233.sslip.io/releases/next/FUTU-Orchard-Android-Next-1.3.0.apk",
-  "bytes": 220599130,
-  "sha256": "2ce055a89e7d726bffe41a1e23d7572286b0ae6d9df76be9bdb78ead27736ec1",
-  "certificateSha256": "2171d304e5e3434a1fe4297b83816cd9e1caefee84a4ebc8a2017a8564516310",
+  "sourceType": "github-release",
+  "bytes": 229610154,
+  "sha256": "c6b8da21ba5dd6c4eab0b2b713c332cd5047034c6144220ccd06f1451ab62b45",
+  "certificateSha256": "0b1ba8fce2bcf784cb8aca188b24bf0032a4e0667dc8b9b23a28330028919058",
   "notes": [
-    "恢复原已发布的 Next 1.3.0 安装包，方便重新下载。",
-    "本包不包含 GitHub 更新渠道的新代码；已有 1.3.1 或更高版本的手机请等待后续升级包。",
-    "请保留旧应用和完整资料备份，不要卸载或清除数据。"
+    "修复县市名称与地图选择问题，提供 84 个县市地图概览、登录前切换印尼语，以及独立只读预览。",
+    "1.3.2 使用新正式签名；旧版有资料时必须先保存编辑、完成全部同步（包括照片），再导出完整备份到应用之外，之后才能卸载旧签名 Next 并重新安装。",
+    "仍有待同步项、同步失败或导出失败时，暂不卸载。公司模式导入备份不会覆盖云端已存在的同一条记录，备份不能代替完成同步。",
+    "新增 GitHub 版本发布区更新渠道；后续沿用本次签名的版本可按正常更新流程安装。",
+    "卸载会删除该应用的本机资料；安装后使用公司账号登录，必要时导入备份，并核对农户、照片、地块与待同步资料。",
+    "安装包文件检查已完成；公司账号登录、备份恢复、同步、地图和照片功能仍需实际手机验收。"
   ]
 }

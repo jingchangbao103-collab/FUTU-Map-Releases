@@ -3,7 +3,7 @@ name: Verify and publish signed Android release
 on:
   push:
     branches: [main]
-    paths: [release.json, scripts/publish.py, .github/workflows/publish.yml]
+    paths: [release.json, scripts/publish.py, scripts/test_publish.py, .github/workflows/publish.yml]
   workflow_dispatch:
 
 permissions:
@@ -15,11 +15,14 @@ concurrency:
 
 jobs:
   publish:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Verify original package and publish
+      - name: Check publication guards
+        run: python3 -m unittest discover -s scripts -p 'test_publish.py'
+      - name: Verify approved signed package and publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/publish.py
